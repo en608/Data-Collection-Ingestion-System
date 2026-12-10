@@ -1,0 +1,23 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+*.tsbuildinfo
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+node_modules/
+frontend/dist/
+*.egg-info/
+data/
+logs/
+.coverage
+htmlcov/
+releases/
+output/
+tmp/
+
+# Local report generation intermediates
+.report-work/
