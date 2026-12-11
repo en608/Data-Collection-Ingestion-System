@@ -131,6 +131,8 @@ def collect_source() -> dict[str, bytes]:
 
 本包已经包含前端、后端、Crawl4AI/Chromium 和 PostgreSQL 运行镜像。
 
+运行版本由 `offline/manifest.json` 和镜像决定，替换源码或启动说明不会更新镜像。现有 2026-11-06 镜像是历史版本，不包含当前源码的统一正式入口；使用新版需取得与源码匹配并经过验证的新镜像包。
+
 ## 三步启动
 
 1. 在 Windows 11 x64 启动已安装的 Docker Desktop，确认使用 WSL 2 和 Linux containers。尚未安装时，先按 [系统准备步骤](docs/windows-deployment.md) 完成这项一次性准备。
@@ -139,9 +141,9 @@ def collect_source() -> dict[str, bytes]:
 
 日常双击 `START-WINDOWS.cmd` 启动，`STATUS-WINDOWS.cmd` 查状态，`STOP-WINDOWS.cmd` 停止并保留数据。再次启动会复用镜像与数据库。
 
-## 真实业务配置
+## 服务配置
 
-初始是内置演示模式。真实网上采集需要网络和 Tavily Key；真实知识库问答需要可用的 RAGFlow v1.0.0-rc3、Dataset、Embedding 与生成模型配置。本包采用连接远端 RAGFlow 的方式，没有预置账号密钥、RAGFlow 服务或模型。
+当前源码统一使用真实服务，不提供运行模式切换。未配置服务时页面可打开，对应业务操作会提示缺少配置。网上采集需要网络和 Tavily Key；入库、解析与问答需要可用的 RAGFlow v1.0.0-rc3、Dataset、Embedding 与生成模型配置。本包采用连接远端 RAGFlow 的方式，没有预置账号密钥、RAGFlow 服务或模型。请按下方指南填写已有 `.env` 中的服务参数，保留数据库密码，重新启动后验证实际连接。
 
 已在本机用旧版启动过时，必须保留原 `.env` 和数据卷；把原 `.env` 安全复制到新目录再启动，不能重设数据库密码。同一台电脑不要同时从两个副本启动 `fieldnotes` 项目。
 

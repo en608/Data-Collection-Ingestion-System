@@ -2,7 +2,9 @@
 
 这是一份可以在 Windows 11 x64 上通过 **Docker Desktop + WSL 2 Linux containers** 运行的源码包。它不是离线免安装 EXE：首次需要安装 Docker Desktop，并联网下载基础镜像、Python/前端依赖和浏览器组件。完成启动后，用浏览器操作知域，不需要在 Windows 单独安装 Python 或 Node.js。
 
-默认进入 **demo 演示模式**，没有真实互联网搜索、RAGFlow 入库或模型回答。完整联网功能需要另行提供 RAGFlow v1.0.0-rc3、Tavily 和生成模型配置。
+当前源码统一连接真实服务，不提供演示/正式切换。未配置服务时页面仍可打开，但采集、入库和生成回答会提示缺少对应配置；完整流程需要提供 RAGFlow v1.0.0-rc3、Tavily 和生成模型配置。
+
+本指南已随当前源码更新。现有 2026-11-06 源码包及镜像包未重新发布，仍按随包旧版本运行；不能把本文或当前源码直接视为旧包已经更新。
 
 ## 1. 包里有什么、没有什么
 
@@ -57,14 +59,14 @@ docker info --format '{{.OSType}}'
 
 最后应输出 `linux`。知域 Compose 至少 2.24.0；若同机部署 RAGFlow，使用其要求的 Compose ≥ 2.26.1 和 Docker ≥ 24.0.0。需要是本机 Docker Desktop 引擎，启动脚本会拒绝远端 Docker context。
 
-## 3. 首次启动 demo
+## 3. 首次启动
 
 1. 完整解压到自己可写的目录，例如 `C:\Work\Fieldnotes`。路径有空格或中文也可使用；不要放在压缩包内部。避免同一目录被同步工具在运行时移动或改写。
 2. 确认 Docker Desktop 已经启动。
 3. 双击 `START-WINDOWS.cmd`，保留窗口，等待构建完成。
 4. 成功后自动打开 `http://127.0.0.1:8080/`；未自动打开时手动复制该地址。
 
-第一次启动会检查是否已有 `fieldnotes` 容器/数据卷。只有全新实例且不存在 `.env` 时，才从模板生成 `.env` 和独立随机 PostgreSQL 密码，并保持 `APP_MODE=demo`。已有 `.env` 不会被覆盖；发现旧数据卷却丢失 `.env` 时会拒绝启动，提示恢复原配置。
+第一次启动会检查是否已有 `fieldnotes` 容器/数据卷。只有全新实例且不存在 `.env` 时，才从模板生成 `.env` 和独立随机 PostgreSQL 密码，不写入运行模式。已有 `.env` 不会被覆盖；发现旧数据卷却丢失 `.env` 时会拒绝启动，提示恢复原配置。
 
 首次构建需要网络，下载慢时可能花数分钟到更长时间。构建完成后还会最多等待 300 秒检查网页 HTTP 200、API 健康和 worker 在线；只有全部满足才报告启动成功。超过时间会保留容器用于排查，不能据此认为已经就绪。
 
@@ -76,7 +78,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\manage
 
 此参数调整的是构建后就绪等待，不是对网络失败的修复。脚本使用进程级 ExecutionPolicy 参数，不修改电脑全局策略；企业设备被组织策略禁止执行时，应由管理员按组织规则处理。
 
-推荐先体验：建立主题 → 收集示例资料 → 预览并人工确认 → 查看 ready/review 状态 → 对 ready 资料提问及核对引用。demo 内容是固定示例，不是对所输入主题实际搜索的结果。
+页面打开后先到设置查看缺少的服务参数，按第 5 节补齐并重启。配置完成后，用一份公开资料核对：对话确认采集条件 → 资料库预览并人工确认 → 知识库查看 ready/review 状态 → 对 ready 资料提问及核对引用。未配置时不会以示例结果代替真实业务。
 
 关闭启动命令窗口不会停止容器。使用 `STOP-WINDOWS.cmd` 停止；重启电脑后先启动 Docker Desktop，再运行 `START-WINDOWS.cmd`。
 
@@ -102,7 +104,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\manage
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\manage.ps1 -Action Logs
 ```
 
-## 5. 从演示切换到真实业务
+## 5. 配置搜索、知识库与模型
 
 需要先准备：
 
@@ -112,10 +114,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\manage
 
 RAGFlow 安装、模型配置、菜单位置和最小解析测试见 [RAGFlow 详细指南](ragflow-deployment.md)。推荐远端 Linux x86_64；同机运行时按该指南评估资源和内核参数。本包不会自动安装 RAGFlow，也不会自动开通模型服务。
 
-先正常启动一次 demo，再编辑项目根目录已有 `.env`。记事本保存时注意文件名仍是 `.env`，不能变为 `.env.txt`；使用 UTF-8。保留已生成的 `POSTGRES_PASSWORD`，不要用模板覆盖整份文件。
+首次启动生成配置后，编辑项目根目录已有 `.env`。记事本保存时注意文件名仍是 `.env`，不能变为 `.env.txt`；使用 UTF-8。保留已生成的 `POSTGRES_PASSWORD`，不要用模板覆盖整份文件。
 
 ```dotenv
-APP_MODE=live
 KNOWLEDGE_SPACE_ID=research-team
 KNOWLEDGE_SPACE_NAME=研究资料库
 RAGFLOW_API_BASE=https://你的真实RAGFlow域名/api/v1
@@ -129,7 +130,7 @@ LLM_MODEL=填写实际模型名
 SERVICE_TOKEN=
 ```
 
-示例占位值必须替换。RAGFlow 的 Embedding 与这里的生成 `LLM_*` 是两套配置，不能只填写其中一套。
+示例占位值必须替换。RAGFlow 的 Embedding 与这里的生成 `LLM_*` 是两套配置，不能只填写其中一套。当前源码不读取旧配置中的 `APP_MODE`，无须为此覆盖 `.env`。已有示例资料保留在隔离空间，不会自动进入正式知识库或参与回答。
 
 `LLM_API_BASE` 填生成服务的基础 API 地址，例如 `https://模型服务域名/v1`，程序会在后面追加 `/chat/completions`；不要填写聊天网页地址或重复包含该接口后缀。`LLM_MODEL` 使用服务商实际开通的模型标识。选择其他基础路径时，以该服务的兼容接口说明为准。
 
@@ -219,4 +220,4 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\manage
 
 默认仅本机访问，不提供完整账户、多租户或逐主题权限。`SERVICE_TOKEN` 是后端共享服务令牌，主题是资料组织方式，不是权限。对外使用应由部署方设置 HTTPS、反向代理认证和受限网络；不要把服务 token 写进前端代码。
 
-本指南和启动器基于源码、静态检查及可用环境核验编写，不代表已经在用户的 Windows 机器或真实 RAGFlow 上跑通。具体构建与验证结果以 [发布验证记录](release-verification.md) 为准。收到源码后，先跑 demo，再逐项验证真实连接和少量资料质量，之后再扩大收集规模。
+本指南和启动器基于源码、静态检查及可用环境核验编写，不代表已经在用户的 Windows 机器或真实 RAGFlow 上跑通。历史构建与验证结果见 [发布验证记录](release-verification.md)，不作为当前源码已经重新打包的证明。部署后先逐项验证服务连接，再用少量公开资料检查解析和回答质量，之后再扩大收集规模。

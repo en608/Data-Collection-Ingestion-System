@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
 
-    app_mode: Literal["demo", "live"] = "demo"
+    # The demo value is only for explicitly injected automated-test fixtures.
+    app_mode: Literal["demo", "live"] = "live"
     data_dir: Path = ROOT / "data"
     database_url: str = ""
     postgres_host: str = ""
@@ -65,9 +66,11 @@ class Settings(BaseSettings):
             "llm": ["llm_api_base", "llm_api_key", "llm_model"],
         }
         names = sum(groups.values(), []) if purpose == "all" else groups[purpose]
-        return [name.upper() for name in names if not getattr(self, name)]
+        return [name.upper() for name in names if not getattr(self, name).strip()]
 
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    # Runtime entry points always use real services. Old APP_MODE=demo values in
+    # an environment or .env must not silently enable generated sample data.
+    return Settings(app_mode="live")

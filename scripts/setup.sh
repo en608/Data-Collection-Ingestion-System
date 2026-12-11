@@ -25,5 +25,5 @@ if [[ "$WITH_CRAWL" == true ]]; then
 fi
 cd "$ROOT/frontend"
 if [[ -f package-lock.json ]]; then npm ci; else npm install; fi
-echo "依赖安装完成。运行 ./scripts/start-dev.sh 启动本地演示。"
-echo "真实联网请先按 README 配置 RAGFlow rc3、搜索与模型服务，并使用 --crawl 安装抓取依赖。"
+echo "依赖安装完成。运行 ./scripts/start-dev.sh 启动知域。"
+echo "采集、入库与回答需先按 README 配置 Tavily、RAGFlow rc3 Dataset 和生成模型，并使用 --crawl 安装抓取依赖。"

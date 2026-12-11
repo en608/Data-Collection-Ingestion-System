@@ -273,16 +273,13 @@ function Initialize-Environment {
     if ($content -match '(?m)^POSTGRES_PASSWORD=') {
         $content = [regex]::Replace($content, '(?m)^POSTGRES_PASSWORD=[^\r\n]*', "POSTGRES_PASSWORD=$password")
     } else { $content += "`r`nPOSTGRES_PASSWORD=$password`r`n" }
-    if ($content -match '(?m)^APP_MODE=') {
-        $content = [regex]::Replace($content, '(?m)^APP_MODE=[^\r\n]*', 'APP_MODE=demo')
-    } else { $content += "`r`nAPP_MODE=demo`r`n" }
     # CreateNew prevents another launcher from silently overwriting this file.
     $stream = [IO.File]::Open($script:EnvPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try {
         $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($content)
         $stream.Write($bytes, 0, $bytes.Length)
     } finally { $stream.Dispose() }
-    Write-Log '已从模板创建 .env，保持 demo 模式，并生成独立数据库密码。请保管此配置文件。'
+    Write-Log '已从模板创建 .env 并生成独立数据库密码。请保管此配置文件，并补齐 Tavily、RAGFlow Dataset 和生成模型配置。'
 }
 
 function Get-Readiness {
@@ -406,6 +403,7 @@ try {
                 throw "等待就绪超时（$TimeoutSeconds 秒）。容器已保留，便于查看日志；此时不能认为服务已启动成功。"
             }
             Write-Log "启动成功：$script:BaseUrl/"
+            Write-Log '采集、入库与回答需要 Tavily、RAGFlow rc3 Dataset 和生成模型。未配置时页面可打开，对应操作会提示缺少配置；服务已启动不代表外部连接已验证。'
             if ($script:EnvValues.ContainsKey('SERVICE_TOKEN') -and $script:EnvValues['SERVICE_TOKEN']) {
                 Write-Log '当前配置了 SERVICE_TOKEN，默认网页不提供令牌输入；使用网页前需配置代理认证，或在仅本机部署时留空该配置后重启。'
             }

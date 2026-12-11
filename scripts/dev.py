@@ -72,7 +72,7 @@ def main() -> int:
         for name, command, directory in commands:
             children.append((name, subprocess.Popen(command, cwd=directory, start_new_session=True)))
         print("\n本地服务已启动：页面 http://127.0.0.1:5173；API 文档 http://127.0.0.1:8000/docs", flush=True)
-        print("默认 demo 模式使用内置示例；真实模式需配置远端 RAGFlow rc3、搜索与模型服务。按 Ctrl+C 停止全部本任务进程。\n", flush=True)
+        print("采集、入库与回答需配置 Tavily、RAGFlow rc3 Dataset 和生成模型；未配置时页面可打开，对应操作会提示缺少配置。按 Ctrl+C 停止全部本任务进程。\n", flush=True)
         while not stopping:
             for name, process in children:
                 code = process.poll()

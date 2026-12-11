@@ -1,5 +1,5 @@
 export interface Config {
-  mode: 'demo' | 'live'
+  mode?: 'demo' | 'live'
   capabilities: { search: boolean; crawl: boolean; knowledge: boolean; llm: boolean }
   missing_config: string[]
   worker: { online: boolean; last_seen: string | null }

@@ -295,10 +295,9 @@ rc3 此接口返回 `data` 数组，顶层为 `total_datasets`；部分旧手册
 
 ## 8. 配置知域并诊断
 
-先按 [Windows 指南](windows-deployment.md) 启动 demo。编辑**知域源码根目录** `.env`，它不是 RAGFlow 的 `.env`；保留现有 PostgreSQL 密码：
+先按 [Windows 指南](windows-deployment.md) 启动知域并生成配置。当前源码统一使用真实服务，不提供模式切换；缺少参数时页面可打开，对应业务操作会提示配置要求。编辑**知域源码根目录**已有 `.env`，它不是 RAGFlow 的 `.env`；保留现有 PostgreSQL 密码：
 
 ```dotenv
-APP_MODE=live
 KNOWLEDGE_SPACE_ID=research-team
 KNOWLEDGE_SPACE_NAME=研究资料库
 RAGFLOW_API_BASE=http://host.docker.internal:18080/api/v1
@@ -328,7 +327,7 @@ SERVICE_TOKEN=
 docker compose exec api python -m app.check_ragflow
 ```
 
-这是只读诊断，按顺序检查准确版本、Key 对指定 Dataset 的访问和文档列表权限；不上传、解析或删除。成功退出码 0，单行 JSON 含 `status: ok`、`version`、`document_count`、`steps`；失败退出码 1，中文提示且不回显凭据。demo 下执行此诊断也要求真实三项 RAGFlow 连接参数。
+这是只读诊断，按顺序检查准确版本、Key 对指定 Dataset 的访问和文档列表权限；不上传、解析或删除。成功退出码 0，单行 JSON 含 `status: ok`、`version`、`document_count`、`steps`；失败退出码 1，中文提示且不回显凭据。执行前需填写实际 RAGFlow 地址、Key 和 Dataset ID。
 
 默认 api/worker 配置和网络相同；自行改过 worker 时再执行 `docker compose exec worker python -m app.check_ragflow`。**页面配置检查只验参数，不等于连通验证；诊断成功也不等于解析质量通过。**
 
@@ -337,10 +336,10 @@ docker compose exec api python -m app.check_ragflow
 - [ ] 健康检查 200，版本为 rc3，依赖端口未暴露，密码与配置文件受控。
 - [ ] Embedding 实际可用，测试 Markdown 能解析、查看片段并检索。
 - [ ] 知域只读诊断的版本、Key、Dataset、文档列表检查全部成功。
-- [ ] live 下 Tavily 与生成模型配置完整，worker 在线。
+- [ ] Tavily 与生成模型配置完整，worker 在线。
 - [ ] 搜索一篇允许访问的网页，人工确认前没有远端上传。
 - [ ] 确认后解析完成且条件核验通过才 ready；缺日期/类型进入待核验，补原文依据后再次核验。
-- [ ] 问答引用可回到原文，主题范围符合预期。
+- [ ] 问答引用可回到原文，仅当前知识库的 ready 文档参与回答。
 - [ ] 分别验证小于 15 MiB 的文本 PDF 与扫描 PDF；上传成功不等于 OCR 成功。
 - [ ] 在测试环境验证停止、重启与备份恢复，记录真实结果。
 

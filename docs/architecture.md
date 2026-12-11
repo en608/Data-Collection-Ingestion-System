@@ -30,9 +30,15 @@ flowchart TD
 
 原文件保存在 `DATA_DIR/source_files/`，按文件哈希命名，读取时验证路径、文件类型和完整性。数据库中的文件名只用于展示，不能作为任意读取路径。
 
+## 运行入口与配置
+
+API 与 worker 的配置入口固定调用真实搜索、RAGFlow 和生成服务。`get_settings()` 固定使用 `live`；环境变量或旧 `.env` 中的 `APP_MODE=demo` 不再切换到样例流程。内部样例提供器仅供自动化测试显式注入配置，不能通过部署配置启用。见 [配置入口](../backend/app/config.py)、[测试夹具](../backend/tests/conftest.py) 和 [生产入口回归](../backend/tests/test_production_entry.py)。
+
+采集需要 Tavily、目标 RAGFlow 配置及 Crawl4AI 依赖，问答需要 RAGFlow 与生成模型配置；缺项或纯空白值会阻止相应请求，不生成样例资料或模拟回答。配置接口保留兼容字段 `mode: live`，知识引擎为 `ragflow`。`capabilities` 说明配置或依赖是否具备，进程健康、worker 在线及配置无缺项均不代表外部服务已连通。尚未配置外部服务时，不能将页面可访问或自动化测试通过表述为已完成真实联调。
+
 ## 一个空间、一个 Dataset、多个主题
 
-`KNOWLEDGE_SPACE_ID` 定义稳定业务身份，`KNOWLEDGE_SPACE_NAME` 用于显示。真实模式 namespace 为 `ragflow:<space_id>`，演示模式单独使用 `demo`。
+`KNOWLEDGE_SPACE_ID` 定义稳定业务身份，`KNOWLEDGE_SPACE_NAME` 用于显示。运行中的 namespace 为 `ragflow:<space_id>`。历史 `demo` namespace 的资料、任务、主题和会话原地隔离保存，不自动迁入当前空间，不参与当前问答；worker 不领取该 namespace 的旧任务。
 
 首次配置后，空间绑定规范化的 RAGFlow 地址和 Dataset ID。改变地址或 Dataset 时拒绝复用旧绑定，必须恢复原配置或使用新空间 ID。密钥轮换不改变空间身份。当前每套进程只服务环境变量指定的一个空间，不是用户可切换的多租户平台。
 
@@ -94,7 +100,7 @@ review → 补充原文日期或类型 → indexing → 再次核验
 
 ## 检索范围与生成
 
-每次问答选择 `all`、`topics` 或 `documents`。后端从当前空间的 ready 文档形成白名单。空主题选择、空文档选择和空白名单不会扩大成整库检索。
+当前页面的普通问答固定使用 `all`，覆盖当前空间全部 ready 文档，不提供主题或指定文档范围选择。后端 API 保留 `all`、`topics`、`documents` 三种范围及其校验能力；后两者用于接口调用和回归验证。后端从当前空间的 ready 文档形成白名单。API 的空主题选择、空文档选择和空白名单不会扩大成整库检索。
 
 远端请求使用具体 Dataset 和 document IDs。召回后按白名单过滤，发布答案前再检查文档仍 ready 且仍属于选定范围。跨范围切换不把上一范围的历史问答当成新范围的证据。
 
@@ -104,11 +110,11 @@ review → 补充原文日期或类型 → indexing → 再次核验
 
 ## 存储、迁移与运维
 
-API 与 worker 使用相同模式、空间、数据库和服务配置。任务保存在数据库，使用领取租约、心跳和旧租约写入保护。当前按单 API、单 worker 使用，不宣称已经验证任意水平扩容。
+API 与 worker 使用同一正式入口、空间、数据库和服务配置。任务保存在数据库，使用领取租约、心跳和旧租约写入保护。当前按单 API、单 worker 使用，不宣称已经验证任意水平扩容。
 
 本地默认 SQLite，Compose 使用 PostgreSQL。启动时串行执行本项目支持的增量 schema 变更并建立缺失表。SQLite 需要增列时先调用数据库备份 API，生成 `DATA_DIR/backups/schema-upgrade-*.sqlite`；PostgreSQL 不自动备份。原文件目录和远端 Dataset 需单独纳入备份。
 
-旧 Dify namespace、来源、会话和远端标识原地保留，不自动转换成 RAGFlow 文档，也不自动删除远端数据。详见 [迁移指南](ragflow-migration.md)。
+旧 Dify namespace、来源、会话和远端标识原地保留；历史 `demo` 数据同样保留并隔离。二者不自动转换成当前空间的 RAGFlow 文档，也不自动删除远端数据。详见 [迁移指南](ragflow-migration.md)。
 
 候选清理默认 7 天，仅处理当前空间中已结束 collection 任务、超期且不被任何 Document 引用的 Material。已入库、失败及软删除文档仍引用的原文受保护；`MATERIAL_RETENTION_DAYS <= 0` 关闭清理。原文件孤儿清理另检查全部 namespace 的引用，并与保存流程共用目录锁。保存或复用文件会刷新 mtime，给数据库引用尚未提交的新文件保留宽限期；默认仅清理未引用且 mtime 超过 7 天的文件。软删除文档仍引用的 Material 及其文件继续受保护。
 

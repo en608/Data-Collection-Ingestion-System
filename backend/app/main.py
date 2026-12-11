@@ -106,14 +106,14 @@ def message_json(message):
 def owned(db: Session, model, object_id: str):
     row = db.get(model, object_id)
     if not row or row.namespace != settings.namespace:
-        raise HTTPException(404, "记录不存在或不属于当前运行模式")
+        raise HTTPException(404, "记录不存在或不属于当前知识空间")
     return row
 
 
 def require_config(group: str):
     missing = settings.missing(group)
     if missing:
-        raise HTTPException(503, f"真实模式尚未配置：{', '.join(missing)}。请在服务端 .env 配置并重启服务。")
+        raise HTTPException(503, f"服务尚未配置：{', '.join(missing)}。请在服务端 .env 配置并重启服务。")
     if group == "knowledge":
         with SessionLocal() as db:
             try:
@@ -163,7 +163,7 @@ def config(db: Session = Depends(session_dependency)):
 def create_collection(body: CollectionRequest, db: Session = Depends(session_dependency)):
     require_config("search")
     if settings.missing("knowledge"):
-        raise HTTPException(503, "收集记录按目标知识库隔离。请先配置 RAGFLOW_API_BASE、RAGFLOW_DATASET_ID 和 RAGFLOW_API_KEY，再开始真实收集。")
+        raise HTTPException(503, "收集记录按目标知识库隔离。请先配置 RAGFLOW_API_BASE、RAGFLOW_DATASET_ID 和 RAGFLOW_API_KEY，再开始收集。")
     if body.count > settings.max_results:
         raise HTTPException(422, f"单次最多收集 {settings.max_results} 份资料")
     if settings.app_mode == "live" and importlib.util.find_spec("crawl4ai") is None:
