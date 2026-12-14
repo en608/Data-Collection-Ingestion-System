@@ -40,3 +40,24 @@
 4. 按部署指南配置真实服务，先运行只读诊断，再用少量真实资料验收。模拟接口测试不能替代这个步骤。
 
 此前版本的浏览器流程、切片与范围隔离检查见 [历史验证记录](verification.md)。
+
+## GitHub 源码同步核对（2026-12-14）
+
+按用户要求，将第一、二阶段重构后的源码同步至 [en608/Data-Collection-Ingestion-System](https://github.com/en608/Data-Collection-Ingestion-System) 的 `main`。源码提交为 [4b0415f](https://github.com/en608/Data-Collection-Ingestion-System/commit/4b0415fc4836b1b6048c23f4e47079ad67a6220c)，本记录和项目工作手册随后以文档提交补齐。本次同步更新 GitHub 源码，不替代上方历史 Windows 包，也不表示架构方案第四阶段发布验收已完成。
+
+本轮环境为 macOS arm64、Python 3.12.14、Node.js 24.19.0。在 `output/github-update-20261214/snapshot/` 的独立源码副本执行；Python 使用已有项目虚拟环境，前端临时复用本机依赖。测试使用临时 SQLite 与模拟外部服务，不连接本机业务数据库。构建产物只在副本生成，测试后移除临时依赖链接。
+
+| 命令或检查 | 本轮结果 |
+| --- | --- |
+| `PYTHONPATH=backend <project-venv>/bin/python -B -m pytest -p no:cacheprovider -q backend/tests --tb=short` | 389 项通过 |
+| 在副本 `frontend/` 执行 `npm test` | 53 项通过 |
+| `PYTHONPATH=backend <project-venv>/bin/python -B -m app.generate_catalog_types --check` | 目录响应与前端类型一致 |
+| 在副本 `frontend/` 执行 `npm run build` | Vue 类型检查和 Vite 生产构建通过 |
+| 上传文件检查 | 共 164 个文件，常见私钥、GitHub、模型及搜索服务令牌格式扫描无命中；发布前逐文件确认与当前源码一致 |
+| GitHub 远端检查 | 正常快进推送；API 核对远端 main 提交及全部 164 个文件的 Git 对象哈希、文件模式一致 |
+
+源码包含显式空间绑定、统一候选核验、按入库版本追溯引用、请求去重、任务步骤恢复、目录分页以及相应测试和文档。发布使用独立 Git 副本，主工作区仅补充本记录与 `AGENTS.md`；业务源码、原 Git 分支与暂存区、服务进程、配置及业务数据保持原状。发布副本保留之前已有的报告中间目录忽略规则。上传排除真实 `.env`、数据库、用户原件、依赖、缓存、个人报告附件、发布压缩包和容器镜像；Windows 脚本保留原有字节及换行格式。
+
+普通 Git 差异检查提示 `backend/app/task_routes.py` 已有文件末尾空行，本次保留当前源码，只在发布差异检查中排除此空行规则，其余空白检查通过。Git 首次直连失败后使用本机已有代理完成推送，未修改全局 Git 或代理配置。
+
+详细文件清单与哈希保存在本机忽略目录 `output/github-update-20261214/manifest.json`。PostgreSQL 专项、浏览器交互、真实 Tavily / Crawl4AI / RAGFlow / 生成模型链路及 Windows 实机未在本轮重复执行；第二阶段原验收结果见 [对应记录](verification.md#第二阶段重构验收2026-12-14)。没有制作新版 Windows 包，后续仍需完成真实服务接入与资料效果实验。
