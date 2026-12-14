@@ -38,7 +38,9 @@ database initialization or knowledge-space binding takes place.
         missing = [name.upper() for name in _REQUIRED if not getattr(settings, name, "").strip()]
         if missing:
             report["missing_config"] = missing
-            raise ProviderError("缺少 RAGFlow 配置：" + "、".join(missing) + "。demo 模式下的连接诊断也需要这些参数。")
+            report["message"] = "缺少 RAGFlow 配置：" + "、".join(missing) + "。"
+            report["steps"].append({"name": step, "status": "error"})
+            return report
         key = settings.ragflow_api_key
         provider = RAGFlowProvider(settings.ragflow_api_base, key, settings.ragflow_dataset_id, client=client)
         report["steps"].append({"name": step, "status": "ok"})

@@ -331,11 +331,14 @@ docker compose exec api python -m app.check_ragflow
 
 默认 api/worker 配置和网络相同；自行改过 worker 时再执行 `docker compose exec worker python -m app.check_ragflow`。**页面配置检查只验参数，不等于连通验证；诊断成功也不等于解析质量通过。**
 
+**首次绑定**　当前源码的新空间需在知域项目目录执行 `docker compose exec api python -m app.bind_space`。核对目标后输入 `yes`。该命令会自行执行上述只读验证，通过后才写入知域业务库。已有相同绑定可继续用，重新执行可刷新验证时间。仅运行 `app.check_ragflow` 或刷新设置不会绑定。原生开发环境见[本地命令](../README.md#首次绑定空间)。
+
 ## 9. 验收清单
 
 - [ ] 健康检查 200，版本为 rc3，依赖端口未暴露，密码与配置文件受控。
 - [ ] Embedding 实际可用，测试 Markdown 能解析、查看片段并检索。
 - [ ] 知域只读诊断的版本、Key、Dataset、文档列表检查全部成功。
+- [ ] 确认设置显示“已绑定”。用一份资料验证问答，删除后重入，检查历史引用仍失效且新回答使用新版本。
 - [ ] Tavily 与生成模型配置完整，worker 在线。
 - [ ] 搜索一篇允许访问的网页，人工确认前没有远端上传。
 - [ ] 确认后解析完成且条件核验通过才 ready；缺日期/类型进入待核验，补原文依据后再次核验。

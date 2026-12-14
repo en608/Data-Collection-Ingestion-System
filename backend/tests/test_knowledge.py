@@ -6,7 +6,8 @@ from sqlalchemy import create_engine, inspect, select, text
 
 from app.config import get_settings
 from app.db import Base, SessionLocal
-from app.knowledge import checked_topics, document_topics, ensure_space, normalized_name, scope_documents, set_document_topics
+from app.knowledge import (bind_verified_space, checked_topics, document_topics, normalized_name,
+                           require_bound_space, scope_documents, set_document_topics)
 from app.migrations import ADDITIONS, missing_columns, upgrade
 from app.models import Document, DocumentTopic, Job, KnowledgeSpace, Material, Topic
 
@@ -162,13 +163,13 @@ def _configure_live(monkeypatch):
 def test_existing_space_rejects_remote_binding_changes(monkeypatch, field, new_value):
     settings = _configure_live(monkeypatch)
     with SessionLocal() as db:
-        space = ensure_space(db)
+        space = bind_verified_space(db, settings)
         db.commit()
         original = (space.provider_base, space.provider_dataset_id)
         assert original == ("https://ragflow.example", "dataset-original")
         monkeypatch.setattr(settings, field, new_value)
         with pytest.raises(ValueError, match="已绑定其他"):
-            ensure_space(db)
+            require_bound_space(db)
         db.rollback()
         preserved = db.get(KnowledgeSpace, settings.namespace)
         assert (preserved.provider_base, preserved.provider_dataset_id) == original
@@ -177,13 +178,14 @@ def test_existing_space_rejects_remote_binding_changes(monkeypatch, field, new_v
 def test_equivalent_base_and_new_space_do_not_reuse_wrong_remote_binding(monkeypatch):
     settings = _configure_live(monkeypatch)
     with SessionLocal() as db:
-        original = ensure_space(db)
+        original = bind_verified_space(db, settings)
         db.commit()
         monkeypatch.setattr(settings, "ragflow_api_base", "https://ragflow.example")
-        assert ensure_space(db).namespace == original.namespace
+        require_bound_space(db)
+        assert settings.namespace == original.namespace
         monkeypatch.setattr(settings, "knowledge_space_id", "second-space")
         monkeypatch.setattr(settings, "ragflow_dataset_id", "dataset-second")
-        second = ensure_space(db)
+        second = bind_verified_space(db, settings)
         db.commit()
         assert second.namespace != original.namespace
         assert second.provider_dataset_id == "dataset-second"

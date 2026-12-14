@@ -1,10 +1,11 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base, now
+from .steps import JobStep  # noqa: F401 - register step storage with Base
 
 
 def uid():
@@ -75,6 +76,8 @@ class Document(Base):
     content_type: Mapped[str] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(32), default="queued", index=True)
     provider_document_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    # This pointer can change on re-import. Old message references never follow it.
+    version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     batch: Mapped[str | None] = mapped_column(String(256), nullable=True)
     chunk_policy: Mapped[str] = mapped_column(String(80), default="general-structure-v1")
     chunk_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -90,6 +93,48 @@ class Document(Base):
     parsed_content: Mapped[str] = mapped_column(Text, default="")
     meta_fields: Mapped[dict] = mapped_column(JSON, default=dict)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class DocumentVersion(Base):
+    __tablename__ = "document_versions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id"), index=True)
+    material_id: Mapped[str] = mapped_column(ForeignKey("materials.id"), index=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    parser_id: Mapped[str] = mapped_column(String(32))
+    chunk_policy: Mapped[str] = mapped_column(String(80))
+    provider_document_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class SchemaMigration(Base):
+    __tablename__ = "schema_migrations"
+    revision: Mapped[str] = mapped_column(String(64), primary_key=True)
+    applied_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class Operation(Base):
+    """One trace per client intent. Never copy questions or answers into receipts."""
+    __tablename__ = "operations"
+    __table_args__ = (
+        UniqueConstraint("namespace", "action", "request_id", name="uq_operation_key"),
+        Index("ix_operations_state", "namespace", "status", "updated_at"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    namespace: Mapped[str] = mapped_column(String(512))
+    action: Mapped[str] = mapped_column(String(32))
+    request_id: Mapped[str] = mapped_column(String(96))
+    input_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(24))
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"))
+    conversation_id: Mapped[str | None] = mapped_column(ForeignKey("conversations.id"))
+    user_message_id: Mapped[str | None] = mapped_column(ForeignKey("messages.id"))
+    answer_id: Mapped[str | None] = mapped_column(ForeignKey("messages.id"))
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
@@ -110,6 +155,7 @@ class Message(Base):
     role: Mapped[str] = mapped_column(String(20))
     content: Mapped[str] = mapped_column(Text)
     sources: Mapped[list] = mapped_column(JSON, default=list)
+    answer_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     scope: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
@@ -127,6 +173,7 @@ class KnowledgeSpace(Base):
     name: Mapped[str] = mapped_column(String(120), default="我的资料库")
     provider_base: Mapped[str | None] = mapped_column(Text, nullable=True)
     provider_dataset_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class Topic(Base):
@@ -145,3 +192,12 @@ class DocumentTopic(Base):
     __tablename__ = "document_topics"
     document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
     topic_id: Mapped[str] = mapped_column(ForeignKey("topics.id"), primary_key=True)
+
+
+# These also need explicit creation when upgrading tables that already exist.
+PAGING_INDEXES = (
+    Index("ix_materials_catalog", Material.namespace, Material.created_at, Material.id),
+    Index("ix_materials_job_catalog", Material.namespace, Material.job_id, Material.created_at, Material.id),
+    Index("ix_documents_catalog", Document.namespace, Document.created_at, Document.id),
+    Index("ix_jobs_active", Job.namespace, Job.status, Job.run_after, Job.created_at),
+)

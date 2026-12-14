@@ -4,6 +4,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class CollectionRequest(BaseModel):
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=36)
+    client_turn_id: str | None = Field(default=None, min_length=1, max_length=96)
     topic: str = Field(min_length=2, max_length=200)
     count: int = Field(default=10, ge=1, le=20)
     language: Literal["zh", "en", "all"] = "zh"

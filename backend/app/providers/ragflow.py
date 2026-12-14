@@ -30,6 +30,16 @@ _STATUS = {
     "RUNNING": "running", "STOPPING": "running", "COMPLETED": "completed",
     "FAILED": "failed", "STOPPED": "cancelled",
 }
+# Only explicit rejections allow the worker to clear a saved upload/parse intent.
+_DEFINITE_REJECTIONS = {
+    101: "参数不兼容，请检查解析器与组件配置。",
+    102: "文档状态、访问权限或数据配置不满足操作要求。",
+    400: "请求参数无效。",
+    401: "API Key 无效，请检查配置。",
+    403: "没有目标知识库的访问权限。",
+    404: "目标资源不存在。",
+    409: "操作与当前任务状态冲突。",
+}
 
 
 def _id(value: str) -> str:
@@ -121,13 +131,8 @@ class RAGFlowProvider:
             return None
         if code != 0:
             # Never surface upstream messages: model/provider errors may echo keys.
-            failure = ImportUncertain if uncertain and code in {1, 100, 105, 106, 500} else ProviderError
-            hint = {
-                401: "API Key 无效，请检查配置。", 403: "没有目标知识库的访问权限。",
-                404: "目标资源不存在。", 102: "文档状态、访问权限或数据配置不满足操作要求。",
-                101: "参数不兼容，请检查解析器与组件配置。", 400: "请求参数无效。",
-                409: "操作与当前任务状态冲突。",
-            }.get(code, "服务操作失败，请在 RAGFlow 管理端查看任务详情。")
+            failure = ImportUncertain if uncertain and code not in _DEFINITE_REJECTIONS else ProviderError
+            hint = _DEFINITE_REJECTIONS.get(code, "服务操作失败，请在 RAGFlow 管理端查看任务详情。")
             if failure is ImportUncertain:
                 hint += "远端执行结果未确认，请先核对，不能自动重复提交。"
             raise failure(f"RAGFlow 业务错误 {code}：{hint}", status_code=code)

@@ -1,5 +1,7 @@
 # 验证记录
 
+最新结果见[第二阶段重构验收](#第二阶段重构验收2026-12-14)。各节数据适用于对应日期的源码与环境。
+
 ## 当前 RAGFlow 重构
 
 本轮目标为 RAGFlow **v1.0.0-rc3**、稳定业务空间、多主题关联、原文件解析、条件再核验与限定范围问答。
@@ -142,3 +144,129 @@
 截图：[正式入口对话](../output/ui-previews/formal-chat-20261211.png)、[服务配置](../output/ui-previews/formal-settings-20261211.png)、[手机设置](../output/ui-previews/formal-settings-mobile-20261211.png)。
 
 模板、Windows 首次配置、启动提示及 README/架构/部署/迁移/评测说明已同步；本轮未重新打包镜像或源码压缩包，也未推送 GitHub，旧发布包仍按原版本运行。本机未配置 Tavily Key、RAGFlow 地址/Key/Dataset、生成模型地址/Key/名称，因此真实搜索—解析入库—引用回答仍未联调，下一步是填写配置、重启 API/worker 并用一份公开资料验证完整流程。本节替代此前“本机仍运行 demo”的当前状态描述，历史演示成绩保留其原日期与适用范围。
+
+## 架构升级前核对（2026-12-14）
+
+本次为[架构升级提案](architecture-upgrade-proposal.md)建立基线。检查对象为当天的本地源码。以下现象均在升级前观察到，修复及新架构尚待确认与实施。
+
+### 现有测试与构建
+
+北京时间 2026-12-14，macOS 26.5.1 arm64，Python 3.12.14、Node.js 24.19.0。在项目根目录运行 `.venv/bin/python -B -m pytest backend/tests -q -p no:cacheprovider`，250 项通过。运行 `npm --prefix frontend test`，33 项通过。将前端源码、入口和构建配置复制到临时目录，复用现有依赖运行 `npm --prefix "$tmpdir/frontend" run build`，类型检查和生产构建通过。未替换项目原有构建产物。
+
+### 五项专项检查
+
+前四项用临时 SQLite、独立原文件目录、合成正文、FastAPI TestClient 和占位服务参数执行，进程内阻断网络连接及域名解析。应用使用正式入口逻辑，仅在测试进程替换远端解析、检索和生成调用。第五项直接调用校验函数。专项检查是一次性核对，未加入上面的自动化测试数。
+
+| 检查 | 复核方法 | 当天观察结果与边界 |
+| --- | --- | --- |
+| 空间绑定 | 空库且知识库参数齐备，查询绑定，调用一次 `GET /api/config`，再将测试 Dataset 从 A 改作 B 并读取配置。见 [配置接口](../backend/app/main.py#L132) 和 [空间逻辑](../backend/app/knowledge.py#L16)。 | 首次读取前无记录，读取后已绑定 A。改成 B 返回绑定冲突。过程中没有验证任何远端服务。 |
+| 编辑候选 | 创建不限语言与类型的“图神经网络”任务，用 `save_material` 保存无关的长篇植物观察记录。用 `PATCH /api/materials/{id}` 仅声明文章类型。见 [初筛](../backend/app/services.py#L52)、[编辑入口](../backend/app/main.py#L264) 和 [解析复核](../backend/app/services.py#L192)。 | 原相关度为 0，状态为 `rejected`。编辑后相关度项消失，状态改为 `eligible`。本项止于候选层，后续解析仍有复核。 |
+| 旧引用 | 对合格测试资料调用导入接口，执行对应任务并问答。删除并执行删除任务，再导入同一候选。让替身返回不同远端文档和片段 ID。三个节点均读取原会话。见 [重入](../backend/app/main.py#L327) 和 [历史引用](../backend/app/main.py#L493)。 | 本地文档 ID 复用。旧片段 c1 的 `available` 依次为 true、false、true，第二次解析返回的是 c2。确认历史状态误标，未证明真实服务更换片段的频率。 |
+| 列表查询量 | 用 SQLAlchemy `before_cursor_execute` 统计单次 `GET /api/documents` 内的 SELECT。先用 1 份可用文档，再加入 19 份待处理文档，每份关联独立候选，均无主题。见 [列表](../backend/app/main.py#L367) 和 [序列化](../backend/app/main.py#L68)。 | 1 行为 3 次，20 行为 41 次。仅计 SQL 数量，未测生产延迟。另由[前端读取逻辑](../frontend/src/workspace.ts#L525)与[任务上限](../backend/app/main.py#L188)推算，100 个任务一次目录刷新可发出 1 次列表和 100 次详情请求，此项是静态推算。 |
+| 拒答与引用 | 在存在编号 1 的来源时，对 [validate_answer](../backend/app/chat.py#L72) 分别传入“当前知识库资料不足。”及带有效编号但内容无关的测试结论。 | 前者被替换为缺少引用的报错，后者原样通过。这验证了编号检查的能力边界，未测实际模型的错误率。 |
+
+未触碰用户业务库、真实原件或运行配置。未调用真实 Tavily、Crawl4AI、RAGFlow 或生成模型，未做 PostgreSQL 迁移、Windows 实机验收、部署或重新打包。后续应将上述情形固化为回归用例，另按[真实资料计划](evaluation.md)验证服务与回答质量。
+
+## 第一阶段重构验收（2026-12-14）
+
+用户确认启动[第一阶段](architecture-upgrade-proposal.md#五实施顺序与交付标准)后，在隔离副本重构，再同步本机工作区。以上“架构升级前核对”的现象、源码行号和 250 / 33 项结果属于改动前。以下记录为北京时间 2026-12-14 的新结果。环境为 macOS 26.5.1 arm64、Python 3.12.14、Node.js 24.19.0、Chromium 156。
+
+### 自动化测试与构建
+
+| 执行方式 | 结果与范围 |
+| --- | --- |
+| `PYTHONPATH=backend .venv/bin/python -B -m pytest -p no:cacheprovider -q backend/tests --tb=short` | 主工作区 315 项通过。默认临时 SQLite，未连接本机业务库。 |
+| 下方 PostgreSQL 命令 | 主工作区 34 项通过。30 项与常规套件重叠，另 4 项为并发专项，不累加为独立用例总数。 |
+| `npm --prefix frontend test` | 主工作区 37 项通过，包含引用状态、错误事件与旧响应兼容。 |
+| `npm --prefix frontend run build` | 同版源码在临时副本完成 Vue 类型检查及 Vite 生产构建，未替换主目录构建产物。 |
+
+专项使用本地 Docker 已缓存的 `postgres:16-alpine`，实测 PostgreSQL 16.15。显式启用的[隔离夹具](../backend/tests/isolated_postgres.py)创建临时容器、随机本机端口及独立数据库，使用内存数据目录，退出后已核对容器移除。默认套件不启动 Docker。
+
+```bash
+ZHIYU_TEST_POSTGRES=1 PYTHONPATH=backend .venv/bin/python -B -m pytest -p no:cacheprovider -q \
+  backend/tests/test_space_binding.py backend/tests/test_candidate_assessment.py \
+  backend/tests/test_evidence_versions.py backend/tests/test_phase_one_flow.py \
+  backend/tests/postgres_races.py
+```
+
+### 五项回归及流程检查
+
+| 检查 | 结果 |
+| --- | --- |
+| [配置和首次绑定](../backend/tests/test_space_binding.py) | 反复读取配置不新增或更新绑定。取消、诊断失败均不写入。两个不同目标并发只接受一个。首次 PG 实测发现按受影响行数判断会误报冲突，改用 `RETURNING namespace` 后验证通过。旧绑定不虚构验证时间。 |
+| [候选核验](../backend/tests/test_candidate_assessment.py) | 无关资料只修改类型仍被拒绝。提交前重新核验，阻止旧的错误合格标记。待核验 PDF 可人工提交，解析后只用有效片段重新判断，时间窗口沿用原任务。 |
+| [版本和历史引用](../backend/tests/test_evidence_versions.py) | 删除即撤销，重入生成不同版本，旧回答保留原摘录。无版本或摘录不完整标记待核实。版本引用的候选和原件不会被过期清理。生成中版本变化时不发布生成内容。 |
+| [回答状态](../backend/tests/test_answers.py) | 检索无命中与有证据但不足分开。部分回答只展示实际引用，编号保持原值。未知编号、缺证据、服务故障各有对应处理。未验证模型结论的事实正确性。 |
+| [知识库列表](../backend/tests/test_document_list_queries.py) | 固化升级前 1 行 3 次、20 行 41 次 SELECT 的回归上限。第一阶段未做分页或性能优化，第二阶段目标仍为 20 行不超过 5 次。 |
+
+[完整业务流程](../backend/tests/test_phase_one_flow.py)用 FastAPI TestClient、正式服务分支和真实适配器，模拟网页读取及外部 HTTP 响应，阻断外部网络。显式绑定后得到两份合成候选，勾选前上传数为零，单选后仅上传一份。解析可用后核对 SSE 回答、摘录和引用，删除后空库拒答，同一候选重新入库后原引用仍失效，新回答引用新版本。任务由测试调用 `run_job`，未以此替代外部服务和常驻 worker 的真实业务验收。
+
+补充复现了两处问题。删除完成而旧任务尚未结束时，原流程会接受重入。现按版本锁定任务目标并等待旧任务结束，重放旧删除不会触碰新版本。另一个问题是相同正文改选另一来源后仍显示旧网址。现按新候选建立版本并更新题名和网址，复用相同内容的远端对象。[PostgreSQL 并发检查](../backend/tests/postgres_races.py)覆盖同一候选、同内容不同候选的并发提交，均只生成一个版本和一次上传。另用数据库锁等待确认撤回先提交时阻止回答，回答先提交时随后撤回使历史引用失效。
+
+### 升级、恢复和运行环境
+
+- [SQLite 迁移测试](../backend/tests/test_version_migration.py)覆盖旧库备份、基线回填、重复执行、归属或哈希错配回滚及修正后重试。另在隔离 PostgreSQL 16.15 上用一次性脚本并发初始化空库，在合成旧库移除新增表和字段后执行升级。未删除的正式文档按旧 ID 回填，包含 ready、review、uncertain。已删除、旧演示和 Dify 记录未回填。重复迁移保持一致，故意制造哈希错配后回滚，修正后恢复。未在生产 PostgreSQL 上操作。
+- 本机切换前无进行中或排队任务，正式库无文档。使用 SQLite 备份接口复制数据库，另存原件、改动前的源码及变更清单，位置为本机忽略目录 `data/backups/phase1-20261214-104233/`。从备份恢复到临时目录，执行两次 `init_db()`。暂停原 worker 后同步源码，开发 API 自动重载，重启单个新版 worker。实际库迁移基线为 `20261214_document_versions`。
+- 恢复副本及实际库都通过 `integrity_check` 和 `foreign_key_check`。按旧字段逐行核对 8 张业务表，共 12 个任务、4 份候选、4 份文档、6 个会话、20 条消息、2 个空间、3 个主题和 3 条文档主题关系。排除动态心跳表。2 份原件的 SHA-256 与备份相同。正式空间没有旧文档，正式版本回填路径由合成数据覆盖。
+- 通过 8000 直连和 5173 前端代理检查健康、配置及空文档列表，均成功，当前有一个活跃 worker。设置显示 `unconfigured`，仍缺 Tavily 1 项、RAGFlow 3 项、生成模型 3 项。两个命令行工具均在缺 RAGFlow 配置时以退出码 1 给出提示，未执行远端请求或实际绑定。
+
+### 浏览器与未验事项
+
+隔离界面用合成接口响应在 1320 × 980、390 × 844 各检查 9 个状态，无横向溢出或页面运行错误。留存[桌面引用列表](screenshots/phase1-citation-states-desktop.png)、[失效摘录](screenshots/phase1-preview-withdrawn-mobile.png)、[回答状态](screenshots/phase1-answer-states-mobile.png)、[待绑定](screenshots/phase1-settings-unbound-mobile.png)和[绑定命令](screenshots/phase1-settings-commands-desktop.png)。这组截图用于说明显示效果。其后另补 SSE 故障消息处理，以前端测试覆盖。
+
+同步后在本机 5173 的实际设置页用上述两种尺寸仅发 GET 请求，核对三项服务待配置、抓取依赖已检测、两条绑定命令、刷新后 7 个缺项和在线心跳，未见页面错误或横向溢出。未输入真实密钥、发起真实采集、上传、问答或删除。下一步按[接入说明](../README.md#首次绑定空间)绑定测试空间，用一份公开资料复验全流程，并执行[真实资料评测](evaluation.md)。尚未重制 Windows 包、实机验收、推送远端或部署。
+
+## 第二阶段重构验收（2026-12-14）
+
+北京时间 2026-12-14，macOS arm64、Python 3.12.14、Node.js 24.19.0、Chromium 156。对应[第二阶段目标](architecture-upgrade-proposal.md#五实施顺序与交付标准)及[现行任务和接口说明](architecture.md#任务与请求恢复)。先在隔离副本开发并验收，再同步本机工作区。测试数据、浏览器验收和本机已有数据分别核对。
+
+### 回归与构建
+
+| 命令或环境 | 结果 |
+| --- | --- |
+| `PYTHONPATH=backend .venv/bin/python -B -m pytest -p no:cacheprovider -q backend/tests --tb=short` | 主工作区 389 项通过，使用临时 SQLite |
+| 下方 PostgreSQL 专项 | 主工作区 89 项通过，其中 85 项为同一用例在另一种数据库上复验，另有 4 项并发专项 |
+| `npm --prefix frontend test` | 主工作区 53 项通过，包括跨页复核、断网重连、问答恢复、中文输入法与回车提交 |
+| `PYTHONPATH=backend .venv/bin/python -B -m app.generate_catalog_types --check` | 分页响应与前端类型一致 |
+| `npm --prefix frontend run build` | 同版临时副本类型检查及生产构建通过，浏览器使用这份构建产物。未替换主工作区 dist |
+
+```bash
+ZHIYU_TEST_POSTGRES=1 PYTHONPATH=backend .venv/bin/python -B -m pytest -p no:cacheprovider -q \
+  backend/tests/test_space_binding.py backend/tests/test_candidate_assessment.py \
+  backend/tests/test_evidence_versions.py backend/tests/test_phase_one_flow.py \
+  backend/tests/postgres_races.py backend/tests/test_document_list_queries.py \
+  backend/tests/test_catalog.py backend/tests/test_job_steps.py backend/tests/test_operations.py --tb=short
+```
+
+使用缓存镜像运行隔离 PostgreSQL 16.15。专项结束后已核对临时容器移除。两类数据库都使用合成业务数据和模拟外部响应。
+
+### 列表查询与页面
+
+[计数回归](../backend/tests/test_document_list_queries.py)使用 SQLAlchemy 事件统计每个请求执行的 SELECT。主目录另用 pytest 的 JUnit 属性复核实际次数。[目录契约](../backend/tests/test_catalog.py)覆盖关键词、状态、任务、跨空间、游标、增删及兼容响应。
+
+| 场景 | 实测 |
+| --- | --- |
+| 100 个任务、1,000 份合成候选和 1,000 份文档 | 资料库首屏 20 行，1 次目录 HTTP 请求、2 次 SELECT。文档分页 3 次 SELECT。两份目录分别遍历 1,000 行，无重复或遗漏 |
+| 1 行及 20 行文档 | 原接口从 3 / 41 次降到 2 / 2 次。新版分页接口均为 3 次，含筛选统计与批量主题，达到每页不超过 5 次的目标 |
+| 页面空闲 | 隔离浏览器打开资料库，首屏只访问配置、活跃任务和 1 次目录。随后 18.2 秒仅访问 1 次配置，未重复拉取目录或逐条查任务详情 |
+
+查询次数不代表生产延迟或吞吐能力。本次没有测生产网络或多实例负载。
+
+另用一次性 Playwright 脚本访问本地临时 FastAPI、构建后的前端和独立 SQLite。注入测试配置，准备 100 个任务、1,000 份候选和 200 份文档。1320 × 980 及 390 × 844 均验证标题点击后才取正文、翻页、跨页勾选、清单移除、搜索回到第一页，以及知识库前后翻页。手机端拦截首次入库响应，在服务端已返回 202 后让浏览器收到网络错误。两次 POST 复用一个请求号，数据库仅有一个导入任务和一个操作记录。处理任务后观察到按该 ID 轮询。页面无运行错误或整页横向溢出。
+
+界面留存[桌面资料库](screenshots/phase2-materials-1320.png)、[手机资料库](screenshots/phase2-materials-390.png)、[跨页清单](screenshots/phase2-selection-390.png)和[知识库文件表](screenshots/phase2-documents-1320.png)。这些截图为合成数据，截图环境未启常驻 worker，任务由测试脚本驱动。常驻 worker 验收另列。
+
+### 断线与任务恢复
+
+- [请求记录测试](../backend/tests/test_operations.py)覆盖相同请求并发、主动再次提交、不同输入冲突、跨空间隔离、失败事务回滚、重复删除保护、问答回放、断开生成和启动恢复。重放历史回答时按当前版本重查引用。[浏览器请求测试](../frontend/tests/operations.test.mjs)验证仅存请求号、动作与摘要，断流查询原结果，不自动重复生成。
+- [分步任务测试](../backend/tests/test_job_steps.py)覆盖同名 worker 过期代次、失败项独立重试、解析等待让出执行权、删除优先、上传和解析发出后中断、删除前后竞态。修正了删除已开始却写入新上传意图的问题。另复现读取已完成的解析片段失败后再次提交解析，改为区分同版本已完成的解析和需要重建的版本。
+- [远端响应测试](../backend/tests/test_ragflow.py)覆盖 HTTP 成功但业务码为超时、服务错误或未知值。写入结果不明时保留已提交意图，只读请求保持原错误处理。
+- 常驻进程演练使用一次性脚本、全新 SQLite 及原件目录，阻断外部网络并模拟搜索和抓取。第一个 `worker.main` 完成 3 次搜索和网址 A，网址 B 阻塞时只强制停止这个临时子进程。第 4 代租约到期后新进程领取第 5 代，仅重新读取 B，最终 2/2 份合格、5/5 步骤完成。已经持久化的查询和 A 没有再执行。
+
+### 升级与本机切换
+
+1. [升级测试](../backend/tests/test_version_migration.py)覆盖仅添加表和索引的 SQLite 升级、自动备份与重复执行。隔离 PG 演练从模拟第一阶段库开始，包含 4 个任务、3 份资料、3 份文档及版本、1 个会话和 3 条旧答。API 和 worker 初始化进程竞争迁移锁，均成功。核对新表和 4 个索引，重复两次后旧数据、引用状态及迁移时间未变化。注入未知版本后迁移拒绝并回滚，移除模拟未知版本后可重新执行。
+2. 本机切换前没有待处理任务，正式库为空。数据库、2 份原件、原有变更文件和清单备份在本机忽略目录 `data/backups/phase2-20261214-110926/`。先用副本恢复并重复升级，再暂停旧 worker、同步源码，开发 API 自动重载并启动单个新版 worker。实际库已登记两条迁移，新增 `job_steps`、`operations` 和 4 个索引。对比原有 9 张业务表所有字段、原迁移记录及原件哈希均一致，排除动态心跳。完整性与外键检查通过。
+3. 主目录 8000 与 5173 代理的健康、配置、活跃任务、旧文档和分页接口均正常。检测到一个活跃 worker。两种浏览器尺寸在实际 5173 仅发 GET，检查资料库、知识库、设置和对话，未见报错或整页横向溢出。当前仍缺 7 项服务配置，正式库无文档，未使用本机业务库提交测试资料。
+
+未连接真实 Tavily、Crawl4AI、RAGFlow 或生成模型，未改真实密钥，未推送远端、重新制作 Windows 包或进行目标机验收。下一步按[接入指南](../README.md#首次绑定空间)验证真实资料与上传对账，再按[真实评测计划](evaluation.md)完成效果实验。

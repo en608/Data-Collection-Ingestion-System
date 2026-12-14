@@ -10,10 +10,11 @@ from app import chat, main, services
 from app.config import get_settings
 from app.db import SessionLocal, now
 from app.jobs import enqueue
-from app.knowledge import set_document_topics
+from app.knowledge import bind_verified_space, set_document_topics
 from app.models import Document, Job, Material, Message, Topic
 from app.providers.errors import ImportUncertain, ProviderError
 from app.storage import save_source_file
+from app.versions import start_version, excerpt_hash
 
 
 BODY = "RAG 检索增强生成需要先确认资料来源、发表日期和正文语言，完整保留段落结构与问题答案，再依据已核验的证据回答用户问题。" * 8
@@ -29,6 +30,8 @@ def live(monkeypatch):
         "llm_api_base": "https://llm.example/v1", "llm_api_key": "test", "llm_model": "test",
     }.items():
         monkeypatch.setattr(settings, name, value)
+    with SessionLocal.begin() as db:
+        bind_verified_space(db, settings)
 
 
 def seed(*, status="queued", content=BODY, mime="text/markdown", parser_id="general",
@@ -50,6 +53,9 @@ def seed(*, status="queued", content=BODY, mime="text/markdown", parser_id="gene
                        provider_document_id=remote, parsing_requested=confirmed,
                        parsing_confirmed=confirmed, upload_attempted=bool(remote))
         db.add(doc)
+        if get_settings().app_mode == "live":
+            db.flush()
+            start_version(db, doc, material)
         db.commit()
         return doc.id, material.id
 
@@ -285,7 +291,7 @@ async def test_topic_scope_expands_descendants_without_other_topics(live, monkey
     class Search:
         async def retrieve(self, question, document_ids, top_k):
             assert document_ids == ["remote-own"]
-            return [{"document_id": "remote-own", "content": BODY, "score": .9},
+            return [{"document_id": "remote-own", "segment_id": "s1", "content": BODY, "score": .9},
                     {"document_id": "remote-other", "content": "越界", "score": 1}]
     monkeypatch.setattr(chat, "ragflow", lambda: Search())
     result = await chat.retrieve_sources("RAG", scope="topics", topic_ids=[parent_id])
@@ -303,7 +309,9 @@ def test_final_answer_rechecks_source_scope_before_any_answer_tokens(live, clien
         topic_id = topic.id
         db.commit()
     async def retrieve(*args, **kwargs):
-        return [{"id": "1", "document_id": doc_id, "title": "RAG", "url": "https://example.org", "content": BODY, "excerpt": BODY}]
+        return [{"id": "1", "document_id": doc_id, "title": "RAG", "url": "https://example.org",
+                 "version_id": services.doc_snapshot(doc_id)["version_id"], "segment_id": "s1",
+                 "content": BODY, "excerpt": BODY, "excerpt_sha256": excerpt_hash(BODY)}]
     monkeypatch.setattr(main, "retrieve_sources", retrieve)
     from app.providers.llm import LLMProvider
     async def stream(self, **kwargs):

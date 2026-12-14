@@ -152,7 +152,11 @@ docker compose exec api python -m app.check_ragflow
 
 成功输出 JSON `status: ok`，包含 rc3 版本、文档数量及步骤；退出码为 0。它依次验证版本、Key 对目标 Dataset 的权限及文档列表权限，不上传、解析或删除资料。失败为非零退出码并给中文提示。页面配置检查只验证参数，不能代替这个连通诊断。
 
-默认 api 与 worker 同环境/网络。若自行修改过 worker 网络，可再执行 `docker compose exec worker python -m app.check_ragflow`。诊断成功后，还需实际测试“搜索一篇公开网页 → 预览 → 人工确认 → 解析及条件核验 → ready → 问答核对引用”。解析未完成、不符合条件或缺可信日期等资料不能直接进入 ready。
+默认 api 与 worker 同环境/网络。若自行修改过 worker 网络，可再执行 `docker compose exec worker python -m app.check_ragflow`。
+
+**新空间必须明确绑定。** 使用当前源码构建后，在项目目录执行 `docker compose exec api python -m app.bind_space`，核对空间、地址和 Dataset，输入 `yes`。命令通过只读验证后写入业务库。刷新设置应显示“已绑定”。2026-11-06 的旧包不含此命令。
+
+接着用一篇公开网页核对采集、预览、人工确认、解析、条件复核和引用。解析未完成、不符合条件或缺可信日期的资料不能直接进入 ready。删除后重新入库，旧回答应保留失效摘录，新回答应指向新版本。
 
 单份 PDF 上限为 15 MiB；扫描件 OCR、公式、表格或双栏顺序可能失败。General 用于网页/text/FAQ，Paper 仅论文 PDF，Manual 用于技术 PDF，QA 需人工确认规范 Markdown。实际片段仍要检查，不能用“任务完成”代替质量验收。
 

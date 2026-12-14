@@ -5,7 +5,7 @@ from sqlalchemy import delete, select
 
 from .config import get_settings
 from .db import SessionLocal, now
-from .models import Document, Job, Material
+from .models import Document, DocumentVersion, Job, Material
 
 
 def cleanup_expired_materials() -> int:
@@ -27,11 +27,13 @@ def cleanup_expired_materials() -> int:
         Job.status.in_(("succeeded", "partial", "failed")),
     ).exists()
     has_document = select(Document.id).where(Document.material_id == Material.id).exists()
+    has_version = select(DocumentVersion.id).where(DocumentVersion.material_id == Material.id).exists()
     statement = delete(Material).where(
         Material.namespace == settings.namespace,
         Material.created_at < cutoff,
         finished_collection,
         ~has_document,
+        ~has_version,
     ).execution_options(synchronize_session=False)
     with SessionLocal() as db:
         result = db.execute(statement)

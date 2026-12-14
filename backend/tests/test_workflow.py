@@ -9,9 +9,11 @@ from app import chat, services
 from app.config import get_settings
 from app.content import fingerprint
 from app.db import SessionLocal, now
-from app.jobs import LostLease, active_lease, claim_job, enqueue, finish
+from app.jobs import LostLease, active_lease, claim_job, enqueue, enqueue_documents, finish
+from app.knowledge import bind_verified_space
 from app.models import Document, Job, Material
 from app.providers.errors import ImportUncertain
+from app.versions import start_version
 
 
 SEED_CONTENT = "RAG 检索增强生成中的问题与答案应该保持完整，文档切分需要保留章节结构和来源信息，以便检索结果能够核对具体证据。" * 10
@@ -36,6 +38,8 @@ def seed_doc(status="queued", namespace=None, remote=None):
                        title=material.title, url=material.url, content_type="article", content_hash=material.content_hash,
                        status=status, provider_document_id=remote)
         db.add(doc)
+        db.flush()
+        start_version(db, doc, material)
         db.commit()
         return doc.id
 
@@ -115,7 +119,7 @@ async def test_local_whitelist_protects_against_ignored_remote_filters(monkeypat
     class FakeRAGFlow:
         async def retrieve(self, query, document_ids, top_k):
             assert document_ids == ["remote-ready"]
-            return [{"document_id": "remote-ready", "content": "完整证据", "score": 0.8},
+            return [{"document_id": "remote-ready", "segment_id": "s1", "content": "完整证据", "score": 0.8},
                     {"document_id": "remote-pending", "content": "未批准的证据", "score": 0.99},
                     {"document_id": "foreign-document", "content": "别的资料", "score": 1}]
 
@@ -133,7 +137,7 @@ async def test_deletion_during_remote_retrieval_removes_evidence(monkeypatch):
         async def retrieve(self, query, document_ids, top_k):
             assert document_ids == ["remote-ready"]
             services.update_doc(local_id, status="deleting")
-            return [{"document_id": "remote-ready", "content": "过时证据", "score": 1}]
+            return [{"document_id": "remote-ready", "segment_id": "s1", "content": "过时证据", "score": 1}]
 
     monkeypatch.setattr(chat, "ragflow", lambda: FakeRAGFlow())
     assert await chat.retrieve_sources("切分") == []
@@ -262,6 +266,8 @@ def test_failed_remote_import_retry_rebuilds_existing_document(client, monkeypat
     monkeypatch.setattr(get_settings(), "ragflow_api_base", "https://example.org/api/v1")
     monkeypatch.setattr(get_settings(), "ragflow_dataset_id", "test")
     monkeypatch.setattr(get_settings(), "ragflow_api_key", "test")
+    with SessionLocal.begin() as db:
+        bind_verified_space(db, get_settings())
     local_id = seed_doc("failed", remote="remote")
 
     provider = FakeImport()
@@ -316,7 +322,7 @@ async def test_uncertain_creation_cannot_claim_remote_deletion_succeeded(monkeyp
     provider = FakeImport()
     monkeypatch.setattr(services, "ragflow", lambda: provider)
     with SessionLocal() as db:
-        job = enqueue(db, "delete", {"document_ids": [local_id]})
+        job = enqueue_documents(db, "delete", [db.get(Document, local_id)])
         db.commit()
         job_id = job.id
     await services.delete_documents(job_id)

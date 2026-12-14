@@ -10,7 +10,8 @@
 2. 将整个压缩包解压到固定目录，例如 `C:\Fieldnotes`。路径含空格或中文时启动脚本也会正确引用路径。
 3. 双击 `START-WINDOWS.cmd`，等待镜像下载和构建。首次需要联网，耗时取决于网络，不要因为浏览器还没打开就提前关闭窗口。
 4. 网页、API、worker 都就绪后，工具自动打开 <http://127.0.0.1:8080>。首次自动生成 `.env` 与随机数据库密码；未配置外部服务时可打开页面，对应业务操作会提示缺少配置。
-5. 按 [RAGFlow 部署与接入指南](docs/ragflow-deployment.md) 在已有 `.env` 中填写 Tavily、RAGFlow Dataset 和生成模型配置，保留数据库密码，再次运行启动脚本使配置生效。先用一份公开资料验证采集、人工确认入库和引用问答。
+5. 按 [RAGFlow 部署与接入指南](docs/ragflow-deployment.md) 在已有 `.env` 中填写 Tavily、RAGFlow Dataset 和生成模型配置，保留数据库密码，再次运行启动脚本使配置生效。
+6. 新空间在项目目录的 PowerShell 执行 `docker compose exec api python -m app.bind_space`。核对目标并输入 `yes`，刷新设置确认“已绑定”。用一份公开资料验证采集、人工确认入库、引用问答、删除及重新入库。
 
 ## 日常使用
 

@@ -2,7 +2,12 @@ import type { ChatInput, StreamEvent } from './types'
 
 export class ApiError extends Error {
   readonly status?: number
-  constructor(message: string, status?: number) { super(message); this.status = status }
+  readonly inProgress: boolean
+  constructor(message: string, status?: number, inProgress = false) {
+    super(message)
+    this.status = status
+    this.inProgress = inProgress
+  }
 }
 
 async function failure(response: Response): Promise<ApiError> {
@@ -12,7 +17,7 @@ async function failure(response: Response): Promise<ApiError> {
     if (typeof body.detail === 'string') message = body.detail
     else if (Array.isArray(body.detail)) message = body.detail.map((item: { msg?: string }) => item.msg || '参数错误').join('；')
   } catch { /* Keep the HTTP status when the response is not JSON. */ }
-  return new ApiError(message, response.status)
+  return new ApiError(message, response.status, response.headers.get('X-Operation-State') === 'running')
 }
 
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -39,9 +44,11 @@ export async function streamChat(
   input: ChatInput,
   onEvent: (event: StreamEvent) => void,
   signal: AbortSignal,
+  requestId?: string,
 ): Promise<void> {
   const response = await fetch('/api/chat/messages', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream',
+      ...(requestId ? { 'Idempotency-Key': requestId } : {}) },
     body: JSON.stringify(input), signal,
   })
   if (!response.ok) throw await failure(response)

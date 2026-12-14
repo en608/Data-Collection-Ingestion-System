@@ -8,6 +8,7 @@ from app import chat, demo, main
 from app.config import Settings, get_settings
 from app.db import SessionLocal, now
 from app.jobs import claim_job
+from app.knowledge import bind_verified_space
 from app.models import Conversation, Document, Job, Material, Message, Topic, WorkerHeartbeat
 
 
@@ -112,6 +113,8 @@ def test_chat_requires_real_knowledge_and_generation_configuration(client, produ
     assert missing_knowledge.status_code == 503
     assert "RAGFLOW_API_BASE" in missing_knowledge.json()["detail"]
     configure_knowledge(monkeypatch, production)
+    with SessionLocal.begin() as db:
+        bind_verified_space(db, production)
     missing_llm = client.post("/api/chat/messages", json={"question": "什么是 RAG？"})
     assert missing_llm.status_code == 503
     assert all(key in missing_llm.json()["detail"] for key in ("LLM_API_BASE", "LLM_API_KEY", "LLM_MODEL"))
@@ -124,6 +127,7 @@ def test_old_sample_data_stays_hidden_and_cannot_supply_a_real_answer(client, pr
     configure_knowledge(monkeypatch, production)
     configure_llm(monkeypatch, production)
     with SessionLocal() as db:
+        bind_verified_space(db, production)
         job = Job(namespace="demo", kind="collection", payload={"topic": "RAG", "count": 1})
         db.add(job)
         db.flush()

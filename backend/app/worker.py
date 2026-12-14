@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from .config import get_settings
 from .db import init_db
-from .jobs import LostLease, active_lease, claim_job, heartbeat
+from .jobs import LostLease, active_lease, claim_lease, heartbeat
 from .maintenance import cleanup_expired_materials, cleanup_orphan_source_files
 from .services import run_job
 
@@ -36,16 +36,18 @@ async def main():
                 except Exception:
                     logging.warning("Candidate cleanup failed; will retry in one minute")
                     next_cleanup = time.monotonic() + 60
-            active = claim_job(owner)
+            active = claim_lease(owner)
             if active:
-                token = active_lease.set((active, owner))
+                token = active_lease.set(active)
                 try:
-                    await run_job(active)
+                    await run_job(active.job_id)
                 except LostLease:
-                    logging.warning("Lost lease for job %s; stopped stale worker execution", active)
+                    logging.warning("Lost lease for job %s; stopped stale worker execution", active.job_id)
                 finally:
                     active_lease.reset(token)
                     active = None
+                # A quick series of synchronous steps must not starve the heartbeat.
+                await asyncio.sleep(0)
             else:
                 await asyncio.sleep(get_settings().worker_poll_seconds)
 

@@ -66,18 +66,19 @@ async def test_unknown_or_unverified_version_fails_closed(version):
 
 
 @pytest.mark.parametrize("operation", ["upload", "parse"])
-@pytest.mark.parametrize("failure", ["timeout", "http_500", "body_500", "malformed"])
-async def test_ambiguous_mutation_never_retries_or_leaks_credentials(operation, failure):
+@pytest.mark.parametrize("status,code", [
+    (None, None), (408, None), (500, None), (200, None),
+    (200, 1), (200, 408), (200, 500), (200, 503), (200, 504), (200, 999),
+])
+async def test_ambiguous_mutation_never_retries_or_leaks_credentials(operation, status, code):
     calls = []
     def handle(request):
         calls.append(request)
-        if failure == "timeout":
+        if status is None:
             raise httpx.ReadTimeout(KEY, request=request)
-        if failure == "http_500":
-            return httpx.Response(500, text=KEY)
-        if failure == "body_500":
-            return httpx.Response(200, json={"code": 500, "message": KEY})
-        return httpx.Response(200, json={"error": KEY})
+        if code is None:
+            return httpx.Response(status, json={"error": KEY})
+        return httpx.Response(status, json={"code": code, "message": KEY})
     p = provider(handle)
     with pytest.raises(ImportUncertain) as caught:
         if operation == "upload":
@@ -85,15 +86,29 @@ async def test_ambiguous_mutation_never_retries_or_leaks_credentials(operation, 
         else:
             await p.start_parsing("doc-1")
     assert KEY not in str(caught.value)
+    if code is not None:
+        assert caught.value.status_code == code
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("status,code", [(401, None), (200, 401), (200, 102)])
+@pytest.mark.parametrize("status,code", [
+    (401, None), (200, 101), (200, 102), (200, 400), (200, 401), (200, 403), (200, 404), (200, 409),
+])
 async def test_definite_rejections_are_not_uncertain_and_are_sanitized(status, code):
     p = provider(lambda _: httpx.Response(status, json={"code": code, "message": KEY}))
     with pytest.raises(ProviderError) as caught:
         await p.start_parsing("doc-1")
     assert type(caught.value) is ProviderError
+    assert KEY not in str(caught.value)
+
+
+@pytest.mark.parametrize("code", [408, 503, 999])
+async def test_read_failure_does_not_imply_an_uncertain_write(code):
+    p = provider(lambda _: httpx.Response(200, json={"code": code, "message": KEY}))
+    with pytest.raises(ProviderError) as caught:
+        await p.get_document("doc-1")
+    assert type(caught.value) is ProviderError
+    assert caught.value.status_code == code
     assert KEY not in str(caught.value)
 
 

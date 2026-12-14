@@ -33,7 +33,7 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 def init_db():
     from . import models  # noqa: F401
-    from .migrations import upgrade, missing_columns
+    from .migrations import migrate, needs_backup
     # API and worker can start together on an empty database. Serialize the DDL
     # across processes; checkfirst alone is not an atomic create-if-absent.
     if engine.dialect.name == "postgresql":
@@ -41,8 +41,7 @@ def init_db():
         with engine.connect() as connection:
             connection.execute(text("SELECT pg_advisory_lock(734520091)"))
             try:
-                upgrade(connection)
-                Base.metadata.create_all(connection)
+                migrate(connection)
                 connection.commit()
             finally:
                 connection.rollback()
@@ -58,7 +57,7 @@ def init_db():
             fcntl.flock(handle, fcntl.LOCK_EX)
             try:
                 with engine.connect() as connection:
-                    needs_upgrade = bool(missing_columns(connection))
+                    needs_upgrade = needs_backup(connection)
                 if needs_upgrade and database and database != ":memory:":
                     import sqlite3
                     backup_dir = settings.data_dir / "backups"
@@ -67,10 +66,19 @@ def init_db():
                     with sqlite3.connect(database) as source, sqlite3.connect(target) as destination:
                         source.backup(destination)
                 with engine.begin() as connection:
-                    upgrade(connection)
-                    Base.metadata.create_all(connection)
+                    # sqlite3 legacy transaction mode otherwise auto-commits DDL.
+                    connection.exec_driver_sql("BEGIN IMMEDIATE")
+                    migrate(connection)
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def reserve_sqlite_writer(db):
+    """SQLite ignores FOR UPDATE. Reserve the writer before a read/modify/write."""
+    if db.get_bind().dialect.name == "sqlite":
+        connection = db.connection()
+        if not connection.connection.driver_connection.in_transaction:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
 
 
 def session_dependency():

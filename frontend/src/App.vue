@@ -16,7 +16,7 @@ const title = computed(() => w.page==='chat' ? w.conversations.find(item=>item.i
     <nav class="app-rail" aria-label="主要导航">
       <button class="brand-mark" aria-label="知域首页" @click="w.go('chat')"><FileText/></button>
       <button class="rail-button" :class="{active:w.page==='chat'}" @click="w.go('chat')"><MessageSquare/><span>对话</span></button>
-      <button class="rail-button" :class="{active:w.page==='materials'}" @click="w.materialJob='all';w.materialStatus='all';w.go('materials')"><FolderOpen/><span>资料库</span></button>
+      <button class="rail-button" :class="{active:w.page==='materials'}" @click="w.clearMaterialFilters();w.go('materials')"><FolderOpen/><span>资料库</span></button>
       <button class="rail-button" :class="{active:w.page==='library'||w.page==='topics'}" @click="w.go('library')"><Layers3/><span>知识库</span></button>
       <div class="rail-bottom"><button class="rail-button" :class="{active:w.page==='settings'}" @click="w.go('settings')"><Settings2/><span>设置</span></button><span class="rail-avatar" title="个人工作空间">知</span></div>
     </nav>

@@ -9,9 +9,14 @@ when a specific language, date window, or material type was requested.
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import re
+from typing import Literal
 
-from .content import classify, clean_content, prose_for_detection, quality_notes
+from .content import classify, clean_content, prose_for_detection, quality_notes, relevance
 
+
+RULE_VERSION = "material-v1"
+_MIN_RELEVANCE = 0.08
+AssessmentStage = Literal["capture", "edit", "submit", "parsed"]
 
 _WINDOW_DAYS = {"day": 1, "week": 7, "month": 30, "year": 365}
 _ENGLISH_WORDS = {
@@ -87,7 +92,10 @@ def _date_check(published_at, requested: str, reference_at=None) -> dict:
     if requested not in _WINDOW_DAYS:
         result.update(status="pending", reason="时间范围参数未知，未放行")
         return result
-    reference = _parse_date(reference_at) or now
+    reference = _parse_date(reference_at) if reference_at is not None else now
+    if reference is None:
+        result.update(status="pending", reason="原收集任务时间无效，无法核实发表时间范围")
+        return result
     cutoff = reference - timedelta(days=_WINDOW_DAYS[requested])
     result['reference_at'] = reference.isoformat()
     result["cutoff"] = cutoff.isoformat()
@@ -102,8 +110,25 @@ def _date_check(published_at, requested: str, reference_at=None) -> dict:
     return result
 
 
+def _relevance_check(topic: str | None, title: str, text: str, stage: AssessmentStage) -> dict:
+    if not topic:
+        return {"status": "pending", "reason": "缺少原收集主题，无法核验正文相关性"}
+    if not text:
+        return {"status": "pending", "reason": "缺少可核验正文，解析后再判断与主题的关联。"}
+    score = relevance(topic, title + " " + text)
+    result = {"score": score, "threshold": _MIN_RELEVANCE, "status": "passed",
+              "reason": "标题和正文与收集主题的关键词关联通过核验"}
+    if score < _MIN_RELEVANCE:
+        if stage == "parsed":
+            result.update(status="pending", reason="解析正文与收集主题关联不足，未开放问答")
+        else:
+            result.update(status="rejected", reason="正文与主题的关键词关联较弱，已从合格资料中排除")
+    return result
+
+
 def assess_material(content: str, title: str, url: str, request: dict, published_at=None,
-                    extraction_status: str = "available", declared_type: str | None = None) -> dict:
+                    extraction_status: str = "available", declared_type: str | None = None, *,
+                    stage: AssessmentStage = "capture", check_relevance: bool | None = None) -> dict:
     """Return auditable checks; pending material never counts toward the target.
 
     declared_type is an explicit human classification supplied only by review
@@ -163,10 +188,18 @@ def assess_material(content: str, title: str, url: str, request: dict, published
         extraction_result.update(status="rejected" if blocked else "pending", reason="；".join(body_issues))
     filters = {"language": language_result, "time_range": _date_check(published_at, request.get("time_range") or "all", request.get('requested_at')),
                "type": type_result, "extraction": extraction_result}
+    # Standalone checks may omit a topic. Live stages require a verifiable
+    # original topic, even if an old collection lost that field.
+    if check_relevance is None:
+        check_relevance = "topic" in request
+    if check_relevance:
+        filters["relevance"] = _relevance_check(request.get("topic"), title, text, stage)
     for result in filters.values():
         if result["status"] != "passed":
             notes.append(result["reason"])
     statuses = {result["status"] for result in filters.values()}
     status = "rejected" if "rejected" in statuses else "pending" if "pending" in statuses else "eligible"
+    filters["policy"] = {"rule_version": RULE_VERSION, "stage": stage, "requested_at": request.get("requested_at"),
+                         "evidence": "chunks" if stage == "parsed" else "source"}
     return {"quality_status": status, "detected_language": detected_language, "content_type": content_type,
             "parser_id": parser_id, "quality_notes": list(dict.fromkeys(notes)), "filter_results": filters}

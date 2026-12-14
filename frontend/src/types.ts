@@ -1,4 +1,7 @@
 export interface Config {
+  knowledge_space?: { id: string; name: string }
+  binding_error?: string | null
+  binding?: { status: 'unconfigured' | 'unbound' | 'bound' | 'conflict'; verified_at: string | null }
   mode?: 'demo' | 'live'
   capabilities: { search: boolean; crawl: boolean; knowledge: boolean; llm: boolean }
   missing_config: string[]
@@ -9,6 +12,7 @@ export interface Config {
 }
 
 export interface Job {
+  step_summary?: { total: number; completed: number; failed: number; retryable: boolean }
   id: string
   kind: string
   status: string
@@ -50,6 +54,7 @@ export interface Material {
 }
 
 export interface Document {
+  version_id?: string | null
   id: string
   material_id: string
   title: string
@@ -77,6 +82,10 @@ export type ChatScope = 'all' | 'topics' | 'documents'
 export interface ChatInput { conversation_id: string | null; question: string; scope?: ChatScope; topic_ids?: string[]; document_ids?: string[] }
 
 export interface Source {
+  version_id?: string | null
+  segment_id?: string | null
+  excerpt_sha256?: string
+  availability?: 'current' | 'withdrawn' | 'unverified'
   id: string
   title: string
   url: string
@@ -87,6 +96,13 @@ export interface Source {
 }
 
 export interface Conversation { id: string; title: string; created_at: string; updated_at: string }
-export interface Message { id: string; role: 'user' | 'assistant'; content: string; sources: Source[]; created_at: string }
+export interface Message {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  sources: Source[]
+  created_at: string
+  answer_status?: 'answered' | 'partial' | 'insufficient' | 'invalid_citations' | 'no_evidence' | 'withdrawn' | 'error' | null
+}
 export interface CollectionInput { topic: string; count: number; language: string; purpose: string; time_range: string; material_type: string; topic_ids: string[] }
 export interface StreamEvent { event: string; data: Record<string, unknown> }

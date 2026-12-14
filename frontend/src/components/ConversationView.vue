@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ArrowUp, ArrowRight, Check, FileText, LoaderCircle } from '@lucide/vue'
+import { answerStatusLabel, evidenceState } from '../citations'
 import type { Workspace } from '../workspace'
 const props = defineProps<{w:Workspace}>()
 const countOptions = computed(() => [5,10,20].filter(value => value <= props.w.maxResults))
@@ -9,13 +10,6 @@ const times = [{value:'all',label:'不限'},{value:'day',label:'近一天'},{val
 const types = [{value:'all',label:'不限'},{value:'paper',label:'论文'},{value:'technical',label:'技术文档'},{value:'article',label:'网页文章'},{value:'faq',label:'问答资料'}]
 function setMessages(el:unknown) { props.w.messagesEl = el instanceof HTMLElement ? el : null }
 function setComposer(el:unknown) { props.w.composerEl = el instanceof HTMLTextAreaElement ? el : null }
-function collectionCounts(jobId: string | undefined) {
-  if (!jobId) return null
-  const isActive = props.w.activeJob?.id === jobId
-  const rows = isActive ? props.w.materials : props.w.materialCatalog.filter(item => item.job_id === jobId)
-  if (!isActive && !rows.length) return null
-  return { total: rows.length, qualified: rows.filter(item => item.quality_status === 'eligible').length }
-}
 </script>
 <template>
   <div :ref="setMessages" class="conversation-surface">
@@ -27,8 +21,19 @@ function collectionCounts(jobId: string | undefined) {
       <template v-for="entry in w.chatTimeline" :key="entry.id">
         <article v-if="entry.type === 'message' && entry.message" class="chat-entry" :class="entry.message.role">
           <span v-if="entry.message.role==='assistant'" class="entry-avatar"><FileText :size="19"/></span>
-          <div class="entry-body"><strong v-if="entry.message.role==='assistant'">知域</strong><div class="entry-text">{{ entry.message.content || w.answerStatus || '正在整理回答…' }}</div>
-            <div v-if="entry.message.sources.length" class="source-cards"><button v-for="source in entry.message.sources" :key="source.id" class="source-card" :class="{withdrawn:source.available===false}" @click="w.previewSource(source)"><span class="source-number">{{ source.id }}</span><div><strong>{{ source.title }}</strong><small>{{ source.available===false ? '来源已失效 · 查看历史证据' : '查看原文证据' }}</small></div><ArrowRight :size="14"/></button></div>
+          <div class="entry-body">
+            <strong v-if="entry.message.role==='assistant'">知域
+              <span v-if="answerStatusLabel(entry.message.answer_status)" class="answer-status">{{ answerStatusLabel(entry.message.answer_status) }}</span>
+            </strong>
+            <div class="entry-text">{{ entry.message.content || w.answerStatus || '正在整理回答…' }}</div>
+            <div v-if="entry.message.sources.length" class="source-cards">
+              <button v-for="source in entry.message.sources" :key="source.id" type="button" class="source-card"
+                      :class="{ withdrawn: evidenceState(source).historical }" @click="w.previewSource(source)">
+                <span class="source-number">{{ source.id }}</span>
+                <div><strong>{{ source.title }}</strong><small>{{ evidenceState(source).card }}</small></div>
+                <ArrowRight :size="14"/>
+              </button>
+            </div>
           </div>
         </article>
         <template v-else-if="entry.turn">
@@ -57,11 +62,13 @@ function collectionCounts(jobId: string | undefined) {
               <p v-if="w.jobForTurn(entry.turn)">{{w.jobForTurn(entry.turn)!.message}}</p>
               <div v-if="w.jobForTurn(entry.turn) && !w.terminal(w.jobForTurn(entry.turn)!)" class="progress-track" role="progressbar" :aria-valuenow="w.jobForTurn(entry.turn)!.progress" aria-valuemin="0" aria-valuemax="100"><span class="progress-fill" :style="{width:`${w.jobForTurn(entry.turn)!.progress}%`}"></span></div>
               <p v-if="w.jobForTurn(entry.turn)?.error" class="confirmation-warning">{{w.jobForTurn(entry.turn)?.error}}</p>
-              <p v-if="collectionCounts(entry.turn.jobId)" class="collection-count-summary">
-                当前保留 {{ collectionCounts(entry.turn.jobId)!.total }} 份原始资料，其中 {{ collectionCounts(entry.turn.jobId)!.qualified }} 份合格。
+              <p v-if="w.jobForTurn(entry.turn)?.step_summary?.total" class="collection-count-summary">
+                已完成 {{ w.jobForTurn(entry.turn)!.step_summary!.completed }} / {{ w.jobForTurn(entry.turn)!.step_summary!.total }} 个步骤
+                <span v-if="w.jobForTurn(entry.turn)!.step_summary!.failed"> · {{ w.jobForTurn(entry.turn)!.step_summary!.failed }} 个失败</span>
               </p>
               <div class="simple-collection-actions">
-                <button v-if="w.jobForTurn(entry.turn)" type="button" class="button secondary" @click="w.showCollectionJob(w.jobForTurn(entry.turn)!)">去资料库查看<ArrowRight :size="14"/></button>
+                <button v-if="w.jobForTurn(entry.turn)?.step_summary?.retryable && w.terminal(w.jobForTurn(entry.turn)!)" type="button" class="button secondary" :disabled="w.retrying.has(entry.turn.jobId!)" @click="w.retryCollection(w.jobForTurn(entry.turn)!)">重试失败步骤</button>
+                <button v-if="entry.turn.jobId" type="button" class="button secondary" @click="w.showCollectionJob({ id: entry.turn.jobId })">去资料库查看<ArrowRight :size="14"/></button>
                 <button v-else type="button" class="button secondary" @click="w.go('materials')">查看资料库<ArrowRight :size="14"/></button>
                 <button type="button" class="text-link" @click="w.go('library')">查看知识库</button>
               </div>
@@ -79,3 +86,9 @@ function collectionCounts(jobId: string | undefined) {
     <p class="composer-note">Enter 发送 · Shift + Enter 换行</p>
   </div>
 </template>
+
+<style scoped>
+.answer-status { margin-left: 6px; color: #616772; font-size: 12px; font-weight: 400; }
+.chat-entry .source-card.withdrawn { opacity: 1; }
+.chat-entry .source-card.withdrawn small { color: #73572f; }
+</style>
